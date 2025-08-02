@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Labirinto - Emots, Palhaços & Demônios</title>
+  <style>
+    body {
+      margin: 0;
+      background-color: #f0f0f0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      user-select: none;
+    }
+    #hud {
+      margin-bottom: 10px;
+      font-size: 22px;
+      font-weight: bold;
+    }
+    #game-container {
+      width: 1280px;
+      height: 720px;
+      background: #fff;
+      border: 4px solid #333;
+      display: grid;
+      grid-template-columns: repeat(32, 40px);
+      grid-template-rows: repeat(18, 40px);
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 0 12px rgba(0,0,0,0.3);
+    }
+    .cell {
+      width: 40px;
+      height: 40px;
+      box-sizing: border-box;
+      position: relative;
+    }
+    .wall {
+      background-color: #444;
+    }
+    .player {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/grinning-face_1f600.png') center/cover no-repeat;
+    }
+
+    /* Emoticons inimigos com animação facial */
+    @keyframes blink {
+      0%, 20%, 40%, 60%, 80%, 100% { filter: brightness(1); }
+      10%, 30%, 50%, 70%, 90% { filter: brightness(0.6); }
+    }
+    .enemy-palhaco {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/clown-face_1f921.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+    .enemy-demon {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/smiling-face-with-horns_1f608.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+    .enemy-alien {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/extraterrestrial-alien_1f47d.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+    .enemy-ghost {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/ghost_1f47b.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+    .enemy-unicorn {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/unicorn-face_1f984.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+    .enemy-snake {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/snake_1f40d.png') center/cover no-repeat;
+      animation: blink 3s infinite;
+    }
+
+    /* Prêmio 🎁 */
+    .prize {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/wrapped-gift_1f381.png') center/cover no-repeat;
+      border-radius: 8px;
+      box-shadow: 0 0 8px gold;
+    }
+
+    /* Bomba 💣 */
+    .bomb {
+      background: url('https://em-content.zobj.net/source/microsoft-teams/363/bomb_1f4a3.png') center/cover no-repeat;
+      border-radius: 8px;
+      box-shadow: 0 0 8px red;
+    }
+
+    /* Tiro */
+    .bullet {
+      background-color: red;
+      border-radius: 50%;
+      box-shadow: 0 0 6px red;
+      position: relative;
+      z-index: 10;
+    }
+
+    #restart {
+      margin-top: 15px;
+      padding: 12px 24px;
+      font-size: 18px;
+      background-color: #0077cc;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+      user-select: none;
+    }
+    #restart:hover {
+      background-color: #005fa3;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">Prêmios coletados: <span id="score">0</span></div>
+  <div id="game-container"></div>
+  <button id="restart">🔄 Reiniciar Jogo</button>
+
+  <script>
+    const rows = 18;
+    const cols = 32;
+    const gameContainer = document.getElementById("game-container");
+    const scoreDisplay = document.getElementById("score");
+    const restartBtn = document.getElementById("restart");
+
+    let grid = [];
+    let player = { x: 1, y: 1 };
+    let enemies = [];
+    let prizes = [];
+    let bombs = [];
+    let bullets = [];
+    let score = 0;
+
+    // Lista dos tipos de inimigos
+    const enemyTypes = ["palhaco", "demon", "alien", "ghost", "unicorn", "snake"];
+
+    // Cria a grade e células
+    function initGrid() {
+      gameContainer.innerHTML = "";
+      grid = [];
+      for (let y = 0; y < rows; y++) {
+        const row = [];
+        for (let x = 0; x < cols; x++) {
+          const cell = document.createElement("div");
+          cell.classList.add("cell");
+          // Criar paredes aleatórias (10%), exceto na posição inicial do jogador
+          if (Math.random() < 0.1 && !(x === player.x && y === player.y)) {
+            cell.classList.add("wall");
+          }
+          gameContainer.appendChild(cell);
+          row.push(cell);
+        }
+        grid.push(row);
+      }
+    }
+
+    function placePlayer() {
+      grid[player.y][player.x].classList.add("player");
+    }
+
+    // Coloca prêmios no mapa (🎁)
+    function placePrizes(count) {
+      let placed = 0;
+      while (placed < count) {
+        let x = Math.floor(Math.random() * cols);
+        let y = Math.floor(Math.random() * rows);
+        if (
+          !grid[y][x].classList.contains("wall") &&
+          !isOccupied(x, y) &&
+          !(x === player.x && y === player.y)
+        ) {
+          prizes.push({ x, y });
+          placed++;
+        }
+      }
+    }
+
+    // Coloca bombas no mapa (💣)
+    function placeBombs(count) {
+      let placed = 0;
+      while (placed < count) {
+        let x = Math.floor(Math.random() * cols);
+        let y = Math.floor(Math.random() * rows);
+        if (
+          !grid[y][x].classList.contains("wall") &&
+          !isOccupied(x, y) &&
+          !(x === player.x && y === player.y)
+        ) {
+          bombs.push({ x, y });
+          placed++;
+        }
+      }
+    }
+
+    // Adiciona inimigos variados no mapa
+    function addEnemies(count) {
+      let attempts = 0;
+      while (count > 0 && attempts < 1000) {
+        attempts++;
+        let x = Math.floor(Math.random() * cols);
+        let y = Math.floor(Math.random() * rows);
+        let type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+        if (
+          !grid[y][x].classList.contains("wall") &&
+          !isOccupied(x, y) &&
+          !(x === player.x && y === player.y)
+        ) {
+          enemies.push({ x, y, type });
+          count--;
+        }
+      }
+    }
+
+    // Verifica se a célula está ocupada por inimigo, prêmio, bomba ou jogador
+    function isOccupied(x, y) {
+      if (player.x === x && player.y === y) return true;
+      if (enemies.some(e => e.x === x && e.y === y)) return true;
+      if (prizes.some(p => p.x === x && p.y === y)) return true;
+      if (bombs.some(b => b.x === x && b.y === y)) return true;
+      return false;
+    }
+
+    // Desenha inimigos no grid
+    function drawEnemies() {
+      enemies.forEach(({ x, y, type }) => {
+        grid[y][x].classList.add(`enemy-${type}`);
+      });
+    }
+
+    // Move inimigos em direção ao jogador (passo simples, evitando paredes e outros inimigos)
+    function moveEnemies() {
+      enemies.forEach(enemy => {
+        grid[enemy.y][enemy.x].classList.remove(`enemy-${enemy.type}`);
+
+        const dx = player.x - enemy.x;
+        const dy = player.y - enemy.y;
+
+        let moveX = 0;
+        let moveY = 0;
+
+        // Alterna aleatoriamente movimento no eixo X ou Y para ser imprevisível
+        if (Math.random() < 0.5) {
+          moveX = dx !== 0 ? dx / Math.abs(dx) : 0;
+        } else {
+          moveY = dy !== 0 ? dy / Math.abs(dy) : 0;
+        }
+
+        const newX = enemy.x + moveX;
+        const newY = enemy.y + moveY;
+
+        if (
+          grid[newY] && grid[newY][newX] &&
+          !grid[newY][newX].classList.contains("wall") &&
+          !enemies.some(e => e.x === newX && e.y === newY) &&
+          !bombs.some(b => b.x === newX && b.y === newY)
+        ) {
+          enemy.x = newX;
+          enemy.y = newY;
+        }
+      });
+    }
+
+    // Dispara um tiro na direção especificada
+    function shoot(dx, dy) {
+      bullets.push({ x: player.x, y: player.y, dx, dy });
+    }
+
+    // Atualiza posição dos tiros e trata colisões
+    function updateBullets() {
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const bullet = bullets[i];
+
+        if (grid[bullet.y] && grid[bullet.y][bullet.x]) {
+          grid[bullet.y][bullet.x].classList.remove("bullet");
+        }
+
+        bullet.x += bullet.dx;
+        bullet.y += bullet.dy;
+
+        if (
+          !grid[bullet.y] || !grid[bullet.y][bullet.x] ||
+          grid[bullet.y][bullet.x].classList.contains("wall")
+        ) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // Colisão com inimigos
+        let hitIndex = enemies.findIndex(e => e.x === bullet.x && e.y === bullet.y);
+        if (hitIndex !== -1) {
+          grid[enemies[hitIndex].y][enemies[hitIndex].x].classList.remove(`enemy-${enemies[hitIndex].type}`);
+          enemies.splice(hitIndex, 1);
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        if (grid[bullet.y][bullet.x]) {
+          grid[bullet.y][bullet.x].classList.add("bullet");
+        }
+      }
+    }
+
+    // Coleta prêmios e adiciona inimigos e bombas conforme solicitado
+    function collectPrize() {
+      for (let i = prizes.length - 1; i >= 0; i--) {
+        if (prizes[i].x === player.x && prizes[i].y === player.y) {
+          grid[prizes[i].y][prizes[i].x].classList.remove("prize");
+          prizes.splice(i, 1);
+          score++;
+          scoreDisplay.textContent = score;
+
+          // Adiciona 3 inimigos de cada tipo e 2 bombas
+          enemyTypes.forEach(() => addEnemies(3));
+          placeBombs(2);
+          break;
+        }
+      }
+    }
+
+    // Explode a bomba removendo inimigos adjacentes e a bomba em si
+    function explodeBomb(bombIndex) {
+      if (bombIndex < 0 || bombIndex >= bombs.length) return;
+      const bomb = bombs[bombIndex];
+
+      // Posições adjacentes
+      const adjacents = [
+        { x: bomb.x, y: bomb.y },
+        { x: bomb.x + 1, y: bomb.y },
+        { x: bomb.x - 1, y: bomb.y },
+        { x: bomb.x, y: bomb.y + 1 },
+        { x: bomb.x, y: bomb.y - 1 }
+      ];
+
+      // Remove inimigos nessas posições
+      adjacents.forEach(pos => {
+        let idx = enemies.findIndex(e => e.x === pos.x && e.y === pos.y);
+        if (idx !== -1) {
+          grid[enemies[idx].y][enemies[idx].x].classList.remove(`enemy-${enemies[idx].type}`);
+          enemies.splice(idx, 1);
+        }
+      });
+
+      // Remove a bomba do mapa
+      bombs.splice(bombIndex, 1);
+    }
+
+    // Checa colisões jogador x inimigos e bombas
+    function checkCollision() {
+      for (let enemy of enemies) {
+        if (enemy.x === player.x && enemy.y === player.y) {
+          alert("💀 Você foi pego! Reiniciando jogo...");
+          restartGame();
+          return;
+        }
+      }
+
+      for (let i = bombs.length - 1; i >= 0; i--) {
+        if (bombs[i].x === player.x && bombs[i].y === player.y) {
+          explodeBomb(i);
+          alert("💥 Você pisou em uma bomba! Reiniciando jogo...");
+          restartGame();
+          return;
+        }
+      }
+    }
+
+    // Limpa classes visuais (menos paredes)
+    function clearAllClasses() {
+      grid.forEach(row =>
+        row.forEach(cell =>
+          cell.classList.remove(
+            "player",
+            ...enemyTypes.map(t => `enemy-${t}`),
+            "prize",
+            "bomb",
+            "bullet"
+          )
+        )
+      );
+    }
+
+    // Renderiza tudo no grid
+    function render() {
+      clearAllClasses();
+      placePlayer();
+
+      // Marca as paredes novamente para garantir visualização
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (grid[y][x].classList.contains("wall")) {
+            grid[y][x].classList.add("wall");
+          }
+        }
+      }
+
+      prizes.forEach(({ x, y }) => {
+        grid[y][x].classList.add("prize");
+      });
+
+      bombs.forEach(({ x, y }) => {
+        grid[y][x].classList.add("bomb");
+      });
+
+      drawEnemies();
+
+      bullets.forEach(({ x, y }) => {
+        if (grid[y] && grid[y][x]) {
+          grid[y][x].classList.add("bullet");
+        }
+      });
+    }
+
+    // Loop do jogo
+    let enemyMoveInterval = 1400;
+    let lastEnemyMoveTime = 0;
+    function gameLoop() {
+      const now = Date.now();
+      if (!lastEnemyMoveTime || now - lastEnemyMoveTime >= enemyMoveInterval) {
+        moveEnemies();
+        lastEnemyMoveTime = now;
+      }
+      updateBullets();
+      collectPrize();
+      checkCollision();
+      render();
+    }
+
+    // Controle do teclado: setas movem o player e disparam tiros nas mesmas direções
+    document.addEventListener("keydown", (e) => {
+      const directions = {
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0]
+      };
+      if (directions[e.key]) {
+        const [dx, dy] = directions[e.key];
+        const newX = player.x + dx;
+        const newY = player.y + dy;
+        if (
+          grid[newY] && grid[newY][newX] &&
+          !grid[newY][newX].classList.contains("wall")
+        ) {
+          player.x = newX;
+          player.y = newY;
+        }
+        shoot(dx, dy); // Atira na direção da seta pressionada
+      }
+    });
+
+    restartBtn.addEventListener("click", restartGame);
+
+    // Reiniciar jogo
+    function restartGame() {
+      player = { x: 1, y: 1 };
+      enemies = [];
+      prizes = [];
+      bombs = [];
+      bullets = [];
+      score = 0;
+      scoreDisplay.textContent = score;
+      initGrid();
+      placePrizes(5);
+      placeBombs(3);
+      addEnemies(5);
+      render();
+    }
+
+    restartGame();
+    setInterval(gameLoop, 100);
+  </script>
+</body>
+</html>
